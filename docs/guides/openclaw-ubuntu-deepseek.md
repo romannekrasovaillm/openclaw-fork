@@ -1,11 +1,11 @@
 ---
-title: "OpenClaw on Ubuntu with DeepSeek R1"
-summary: "Step-by-step guide to install OpenClaw on Ubuntu and configure DeepSeek API reasoning model"
+title: "OpenClaw on Ubuntu with DeepSeek R1 (Direct API)"
+summary: "Step-by-step guide to install OpenClaw on Ubuntu and configure DeepSeek proprietary API reasoning model"
 ---
 
-# OpenClaw on Ubuntu with DeepSeek R1 (Reasoning)
+# OpenClaw on Ubuntu with DeepSeek R1 (Direct API)
 
-Complete installation guide for Ubuntu with the DeepSeek R1 reasoning model via Hugging Face Inference.
+Complete installation guide for Ubuntu with the DeepSeek R1 reasoning model via the official DeepSeek API (`api.deepseek.com`).
 
 ## 1. Install Node.js 24
 
@@ -43,55 +43,103 @@ Verify:
 openclaw --version
 ```
 
-## 3. Get a Hugging Face token
+## 3. Get a DeepSeek API key
 
-1. Go to [Hugging Face Settings - Tokens](https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained).
-2. Create a fine-grained token with the **Make calls to Inference Providers** permission.
-3. Copy the token (starts with `hf_`).
+1. Go to [DeepSeek Platform](https://platform.deepseek.com/).
+2. Sign up or log in.
+3. Create an API key in the dashboard.
+4. Copy the key (starts with `sk-`).
 
-## 4. Run onboarding with Hugging Face
+## 4. Run onboarding with DeepSeek API (custom provider)
+
+DeepSeek API is OpenAI-compatible, so it connects as a **custom provider**.
 
 Interactive mode:
 
 ```bash
-openclaw onboard --auth-choice huggingface-api-key --install-daemon
+openclaw onboard --auth-choice custom-api-key --install-daemon
 ```
 
-Enter your HF token when prompted. In the model dropdown, select **DeepSeek R1** (`deepseek-ai/DeepSeek-R1`).
+When prompted, enter:
+- **Base URL:** `https://api.deepseek.com/v1`
+- **Model ID:** `deepseek-reasoner`
+- **API key:** your DeepSeek API key
 
 Non-interactive mode:
 
 ```bash
+export DEEPSEEK_API_KEY="sk-YOUR_KEY_HERE"
+
 openclaw onboard --non-interactive \
   --mode local \
-  --auth-choice huggingface-api-key \
-  --huggingface-api-key "hf_YOUR_TOKEN_HERE" \
+  --auth-choice custom-api-key \
+  --custom-base-url "https://api.deepseek.com/v1" \
+  --custom-model-id "deepseek-reasoner" \
+  --custom-api-key "$DEEPSEEK_API_KEY" \
+  --custom-provider-id "deepseek" \
   --install-daemon
 ```
 
-This sets `huggingface/deepseek-ai/DeepSeek-R1` as the default reasoning model.
+## 5. Manual configuration (alternative to step 4)
 
-## 5. Configure DeepSeek R1 as default model (optional)
-
-If you skipped model selection during onboarding, edit `~/.openclaw/openclaw.json`:
+If you prefer to configure manually, edit `~/.openclaw/openclaw.json`:
 
 ```json5
 {
   agents: {
     defaults: {
-      model: { primary: "huggingface/deepseek-ai/DeepSeek-R1" },
+      model: { primary: "deepseek/deepseek-reasoner" },
+    },
+  },
+  models: {
+    providers: {
+      deepseek: {
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "${DEEPSEEK_API_KEY}",
+        api: "openai-completions",
+        models: [
+          {
+            id: "deepseek-reasoner",
+            name: "DeepSeek R1 (Reasoning)",
+            contextWindow: 64000,
+            maxTokens: 8192,
+            input: ["text"],
+          },
+          {
+            id: "deepseek-chat",
+            name: "DeepSeek V3",
+            contextWindow: 64000,
+            maxTokens: 8192,
+            input: ["text"],
+          },
+        ],
+      },
     },
   },
 }
 ```
 
-Or set the token as an environment variable:
+Set the API key in the environment:
 
 ```bash
-echo 'HUGGINGFACE_HUB_TOKEN=hf_YOUR_TOKEN_HERE' >> ~/.openclaw/.env
+echo 'DEEPSEEK_API_KEY=sk-YOUR_KEY_HERE' >> ~/.openclaw/.env
 ```
 
-## 6. Verify the installation
+## 6. Install the gateway daemon
+
+If you didn't use `--install-daemon` in step 4:
+
+```bash
+openclaw gateway install
+```
+
+Or:
+
+```bash
+openclaw onboard --install-daemon
+```
+
+## 7. Verify the installation
 
 ```bash
 # Check gateway status
@@ -104,7 +152,7 @@ systemctl --user status openclaw-gateway
 journalctl --user -u openclaw-gateway -f
 ```
 
-## 7. Access the web UI
+## 8. Access the web UI
 
 If running on a local machine, open `http://127.0.0.1:18789/`.
 
@@ -116,12 +164,20 @@ ssh -N -L 18789:127.0.0.1:18789 user@your-server
 
 Then open `http://127.0.0.1:18789/` and paste your token.
 
-## Alternative DeepSeek providers
+## DeepSeek model IDs
 
-Instead of Hugging Face, you can use DeepSeek R1 through other providers:
+| Model | ID | Description |
+|-------|----|-------------|
+| DeepSeek R1 | `deepseek-reasoner` | Reasoning model (chain-of-thought) |
+| DeepSeek V3 | `deepseek-chat` | General chat model (faster, cheaper) |
+
+## Alternative providers for DeepSeek R1
+
+If you prefer not to use the DeepSeek API directly:
 
 | Provider | Auth choice | Env variable | Model ID |
 |----------|------------|--------------|----------|
+| Hugging Face | `huggingface-api-key` | `HUGGINGFACE_HUB_TOKEN` | `huggingface/deepseek-ai/DeepSeek-R1` |
 | Together AI | `together-api-key` | `TOGETHER_API_KEY` | `together/deepseek-r1` |
 | Volcano Engine | `volcengine-api-key` | `VOLCANO_ENGINE_API_KEY` | `volcengine/deepseek-v3-2-251201` |
 | Ollama (local) | `ollama` | - | `ollama/deepseek-r1:32b` |
@@ -130,5 +186,6 @@ Instead of Hugging Face, you can use DeepSeek R1 through other providers:
 
 - **`openclaw: command not found`** - Add npm global bin to PATH (see step 2).
 - **Gateway not starting** - Run `openclaw doctor` to diagnose issues.
-- **Model errors** - Verify your HF token has the Inference Providers permission.
+- **Model errors** - Verify your DeepSeek API key is valid and has credits at [platform.deepseek.com](https://platform.deepseek.com/).
 - **Service issues** - Run `systemctl --user restart openclaw-gateway` to restart.
+- **Env not loaded by daemon** - Make sure `DEEPSEEK_API_KEY` is in `~/.openclaw/.env`, not just in your shell.
